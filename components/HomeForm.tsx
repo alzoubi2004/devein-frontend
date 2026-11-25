@@ -1,13 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import type { ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
-  ChevronDown,
-  CircleUserRound,
-  Crown,
-  LogOut,
   Radio,
   SlidersHorizontal,
   X,
@@ -17,93 +12,12 @@ import {
 /* Types & Interfaces                                                 */
 /* ------------------------------------------------------------------ */
 type Direction = "ltr" | "rtl";
-type UserTier = "guest" | "free" | "vip";
-
-interface DecodedToken {
-  firstName?: string;
-  lastName?: string;
-  username?: string;
-  isVip?: boolean;
-  [key: string]: unknown;
-}
-
-interface AuthUser {
-  name: string;
-  isVip: boolean;
-}
-
 interface SegmentOption<T extends string> {
   value: T;
   label: string;
 }
 
-/* ------------------------------------------------------------------ */
-/* Auth helpers (localStorage 'authToken' -> ready for WordPress JWT)  */
-/* ------------------------------------------------------------------ */
-const AUTH_KEY = "authToken";
 const DIR_KEY = "deveDir";
-
-// SECURITY (Phase 1): the real session lives in HttpOnly cookies, which this
-// component cannot read. The localStorage "authToken" + dev switcher below is a
-// design-time mock only, so it is compiled out of production builds. Trusting a
-// client-writable value for the signed-in / VIP state is forbidden in production.
-// Phase 2 replaces this with the server-side session in the shared layout.
-const IS_DEV = process.env.NODE_ENV !== "production";
-
-function decodeToken(token: string): DecodedToken {
-  try {
-    const part = token.split(".")[1];
-    if (!part) return {};
-    const base64 = part.replace(/-/g, "+").replace(/_/g, "/");
-    const jsonPayload = decodeURIComponent(
-      atob(base64)
-        .split("")
-        .map((c) => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2))
-        .join("")
-    );
-    return JSON.parse(jsonPayload);
-  } catch {
-    return {};
-  }
-}
-
-function toUser(token: string | null): AuthUser | null {
-  if (!token) return null;
-  const p = decodeToken(token);
-  const full = [p.firstName, p.lastName].filter(Boolean).join(" ");
-  return { name: full || p.username || "Member", isVip: Boolean(p.isVip) };
-}
-
-function useAuth() {
-  const [user, setUser] = useState<AuthUser | null>(null);
-  const [ready, setReady] = useState<boolean>(false);
-
-  const refresh = useCallback(() => {
-    if (IS_DEV) {
-      setUser(toUser(localStorage.getItem(AUTH_KEY)));
-    } else {
-      // Production: never trust localStorage, and clean up any stale/forged value.
-      try {
-        localStorage.removeItem(AUTH_KEY);
-      } catch {
-        /* storage unavailable: nothing to clean */
-      }
-      setUser(null);
-    }
-    setReady(true);
-  }, []);
-
-  useEffect(() => {
-    refresh();
-    const onStorage = (e: StorageEvent) => {
-      if (e.key === AUTH_KEY || e.key === null) refresh();
-    };
-    window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, [refresh]);
-
-  return { user, ready, refresh };
-}
 
 /* ------------------------------------------------------------------ */
 /* Global styles: fonts + font utilities + focus ring                  */
@@ -120,269 +34,7 @@ const GlobalStyles = () => (
   `}</style>
 );
 
-/* ------------------------------------------------------------------ */
-/* A. <DeveLogo /> — inline SVG, 4 quadrants (top-right = royal blue)  */
-/*    Star is vertically elongated (48 x 68 viewBox).                  */
-/*    Hover: ONLY the blue quadrant + "DEVE" text glow smoothly.       */
-/* ------------------------------------------------------------------ */
-const blueHoverGlow =
-  "transition-[filter] duration-300 ease-out group-hover:[filter:drop-shadow(0_0_5px_rgba(59,130,246,0.6))_drop-shadow(0_0_11px_rgba(29,78,216,0.32))]";
-
-function DeveLogo({ className = "" }: { className?: string }) {
-  const id = useId().replace(/:/g, "");
-  return (
-    <span className={`group inline-flex items-center gap-2 sm:gap-2.5 ${className}`}>
-      <svg
-        viewBox="0 0 48 68"
-        className="h-10 aspect-[48/68] shrink-0 overflow-visible sm:h-12"
-        aria-hidden="true"
-      >
-        <defs>
-          <linearGradient id={`${id}-blue`} x1="0" y1="1" x2="0" y2="0">
-            <stop offset="0" stopColor="#2563EB" />
-            <stop offset="1" stopColor="#1D4ED8" />
-          </linearGradient>
-          <linearGradient id={`${id}-slate`} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#64748B" />
-            <stop offset="1" stopColor="#334155" />
-          </linearGradient>
-        </defs>
-        <g fill={`url(#${id}-slate)`}>
-          {/* top-left */}
-          <path d="M22 40 V14 Q21.2 36 3 40 Z" />
-          {/* bottom-left */}
-          <path d="M22 44 V66 Q21.2 48 3 44 Z" />
-          {/* bottom-right */}
-          <path d="M26 44 V66 Q26.8 48 45 44 Z" />
-        </g>
-        {/* top-right (royal blue) — glows on hover */}
-        <path
-          d="M26 40 V2 Q26.9 36 45 40 Z"
-          fill={`url(#${id}-blue)`}
-          className={blueHoverGlow}
-        />
-      </svg>
-
-      <span className="inline-flex flex-col leading-none">
-        <span
-          className={`font-logo text-xl font-black tracking-wide text-[#1D4ED8] sm:text-[1.7rem] ${blueHoverGlow}`}
-        >
-          DEVE
-        </span>
-        <span
-          className="font-logo mt-0.5 flex w-0 min-w-full justify-between text-[0.5rem] font-extrabold text-[#64748B] sm:text-[0.58rem]"
-          aria-label="Initiative"
-        >
-          {"Initiative".split("").map((c, i) => (
-            <span key={i} aria-hidden="true">
-              {c}
-            </span>
-          ))}
-        </span>
-      </span>
-    </span>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* B. <Header /> + profile dropdown                                    */
-/* ------------------------------------------------------------------ */
 const uiLabel = "font-body font-semibold uppercase tracking-[0.06em]";
-
-function ProfileMenu({ user }: { user: AuthUser }) {
-  const [open, setOpen] = useState<boolean>(false);
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent | TouchEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("touchstart", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("touchstart", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  const logout = async () => {
-    // End the real session (HttpOnly cookies are cleared by the server).
-    try {
-      await fetch("/api/auth/logout", {
-        method: "POST",
-        credentials: "same-origin",
-        cache: "no-store",
-      });
-    } catch {
-      /* fall through: reload anyway so the UI reflects the server state */
-    }
-    if (IS_DEV) localStorage.removeItem(AUTH_KEY);
-    window.location.reload();
-  };
-
-  const itemBase = `${uiLabel} deve-focus flex w-full items-center gap-3 rounded-lg px-3 py-3 text-start text-[0.68rem] transition-colors`;
-
-  return (
-    <div ref={wrapRef} className="relative">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        className={`${uiLabel} deve-focus flex min-h-[40px] items-center gap-2 rounded-full border border-slate-700/70 bg-white/[0.03] py-1 pe-2.5 ps-1 text-[0.62rem] text-[#F8FAFC] backdrop-blur-md transition hover:border-blue-500/60 hover:shadow-[0_0_18px_-4px_rgba(59,130,246,0.6)] sm:pe-3 sm:text-[0.68rem] ${
-          user.isVip ? "border-[#E59A3C]/40" : ""
-        }`}
-      >
-        <span className="relative grid h-8 w-8 shrink-0 place-items-center rounded-full border border-slate-700 bg-slate-900">
-          <CircleUserRound className="h-4 w-4 text-[#94A3B8]" aria-hidden="true" />
-          {user.isVip && (
-            <span
-              className="absolute -end-0.5 -top-0.5 grid h-3.5 w-3.5 place-items-center rounded-full bg-[#E59A3C] shadow-[0_0_10px_2px_rgba(229,154,60,0.55)]"
-              title="VIP"
-            >
-              <Crown className="h-2 w-2 text-[#080A09]" aria-hidden="true" />
-            </span>
-          )}
-        </span>
-        <span className="max-w-[5.5rem] truncate sm:max-w-[10rem]">{user.name}</span>
-        {user.isVip && (
-          <span className="hidden rounded border border-[#E59A3C]/50 px-1 py-px text-[0.55rem] text-[#E59A3C] sm:inline">
-            VIP
-          </span>
-        )}
-        <ChevronDown
-          className={`h-3.5 w-3.5 text-[#94A3B8] transition-transform ${open ? "rotate-180" : ""}`}
-          aria-hidden="true"
-        />
-      </button>
-
-      {open && (
-        <div
-          role="menu"
-          className="absolute end-0 top-[calc(100%+0.5rem)] w-[min(15rem,calc(100vw-2rem))] overflow-hidden rounded-xl border border-slate-800/80 bg-[#0B0F0D]/85 p-1.5 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.8)] backdrop-blur-xl"
-        >
-          <Link
-            href="/profile"
-            role="menuitem"
-            onClick={() => setOpen(false)}
-            className={`${itemBase} text-[#F8FAFC] hover:bg-white/[0.05]`}
-          >
-            <CircleUserRound className="h-4 w-4 text-[#94A3B8]" aria-hidden="true" />
-            Profile
-          </Link>
-          <a
-            href="#"
-            role="menuitem"
-            className={`${itemBase} text-[#E59A3C] hover:bg-[#E59A3C]/10 hover:shadow-[0_0_20px_-8px_rgba(229,154,60,0.9)]`}
-          >
-            <Crown className="h-4 w-4" aria-hidden="true" />
-            VIP Subscription
-          </a>
-          <div className="mx-2 my-1 h-px bg-slate-800/80" />
-          <button
-            type="button"
-            role="menuitem"
-            onClick={logout}
-            className={`${itemBase} text-[#EF4444] hover:bg-[#EF4444]/10`}
-          >
-            <LogOut className="h-4 w-4" aria-hidden="true" />
-            Logout
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function Header({ user, ready }: { user: AuthUser | null; ready: boolean }) {
-  const pathname = usePathname();
-  const isHome = pathname === "/";
-
-  // Smart logo navigation: on "/" go to About, anywhere else go Home.
-  const logoHref = isHome ? "/about" : "/";
-  const logoTitle = isHome ? "Go to About Us" : "Go to Homepage";
-
-  return (
-    <header className="sticky top-0 z-50 border-b border-slate-800/60 bg-[#080A09]/80 backdrop-blur-xl">
-      <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between gap-2 px-3 sm:h-[4.5rem] sm:px-6 lg:px-8">
-        <div className="flex min-w-0 items-center">
-          <Link
-            href={logoHref}
-            title={logoTitle}
-            aria-label={`DEVE Initiative — ${logoTitle}`}
-            className="deve-focus rounded-md"
-          >
-            <DeveLogo />
-          </Link>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5 sm:gap-3">
-          {!ready ? (
-            <div className="h-10 w-28 animate-pulse rounded-full bg-white/[0.04]" aria-hidden="true" />
-          ) : user ? (
-            <ProfileMenu user={user} />
-          ) : (
-            <>
-              <Link
-                href="/login"
-                className={`${uiLabel} deve-focus inline-flex min-h-[40px] items-center rounded-lg border border-slate-700/70 bg-white/[0.03] px-2.5 text-[0.62rem] text-[#F8FAFC] backdrop-blur-md transition hover:border-blue-500/60 hover:shadow-[0_0_18px_-4px_rgba(59,130,246,0.6)] sm:px-4 sm:text-[0.68rem]`}
-              >
-                Login
-              </Link>
-              <Link
-                href="/register"
-                className={`${uiLabel} deve-focus inline-flex min-h-[40px] items-center rounded-lg border border-blue-500/50 bg-[#1D4ED8] px-2.5 text-[0.62rem] text-white shadow-[0_0_20px_-6px_rgba(59,130,246,0.9)] transition hover:bg-[#2563EB] sm:px-4 sm:text-[0.68rem]`}
-              >
-                Register
-              </Link>
-            </>
-          )}
-        </div>
-      </div>
-    </header>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* C. Main placeholder                                                 */
-/* ------------------------------------------------------------------ */
-function Corner({ className }: { className: string }) {
-  return <span aria-hidden="true" className={`absolute h-3 w-3 border-[#3B82F6]/60 ${className}`} />;
-}
-
-function MainPlaceholder() {
-  return (
-    <main className="mx-auto flex min-h-[65vh] w-full max-w-7xl items-center justify-center px-4 py-14 sm:px-6 lg:px-8">
-      <section className="relative w-full max-w-2xl rounded-2xl border border-slate-800/80 bg-white/[0.025] p-6 text-start backdrop-blur-md sm:p-10">
-        <Corner className="-start-px -top-px rounded-ss-2xl border-s border-t" />
-        <Corner className="-end-px -top-px rounded-se-2xl border-e border-t" />
-        <Corner className="-bottom-px -start-px rounded-es-2xl border-b border-s" />
-        <Corner className="-bottom-px -end-px rounded-ee-2xl border-b border-e" />
-
-        <div className={`${uiLabel} flex items-center gap-2 text-[0.65rem] text-[#94A3B8]`}>
-          <span className="relative flex h-2 w-2">
-            <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#3B82F6] opacity-60" />
-            <span className="relative inline-flex h-2 w-2 rounded-full bg-[#3B82F6]" />
-          </span>
-          Phase 1 · Layout shell online
-        </div>
-
-        <h1 className="font-display mt-5 text-3xl font-semibold leading-tight text-[#F8FAFC] sm:text-5xl">
-          The platform shell is ready.
-        </h1>
-        <p className="font-body mt-4 max-w-prose text-sm leading-relaxed text-[#94A3B8] sm:text-base">
-          Phase 2 (Search Bar + Latest 3 Articles &amp; VIP Lock System) will be injected here.
-        </p>
-      </section>
-    </main>
-  );
-}
 
 /* ------------------------------------------------------------------ */
 /* D. <TelemetryWave /> + <Footer />                                   */
@@ -598,7 +250,7 @@ function Footer() {
 }
 
 /* ------------------------------------------------------------------ */
-/* E. Floating Dev State Switcher (development only)                   */
+/* E. Floating direction controls                   */
 /* ------------------------------------------------------------------ */
 function Segment<T extends string>({
   options,
@@ -630,72 +282,32 @@ function Segment<T extends string>({
   );
 }
 
-function DevSwitcher({
-  user,
-  refresh,
+function DirectionSwitcher({
   dir,
   setDir,
 }: {
-  user: AuthUser | null;
-  refresh: () => void;
   dir: Direction;
   setDir: (d: Direction) => void;
 }) {
   const [open, setOpen] = useState<boolean>(false);
-  const tier: UserTier = !user ? "guest" : user.isVip ? "vip" : "free";
-
-  const setTier = (t: UserTier) => {
-    if (!IS_DEV) return; // the fake-session switcher never runs in production
-    if (t === "guest") {
-      localStorage.removeItem(AUTH_KEY);
-    } else {
-      localStorage.setItem(
-        AUTH_KEY,
-        `dev.${btoa(
-          JSON.stringify({
-            firstName: "Layla",
-            lastName: "Hassan",
-            username: "layla",
-            isVip: t === "vip",
-          })
-        )}.sig`
-      );
-    }
-    refresh();
-  };
-
   return (
     <div className="fixed bottom-3 end-3 z-[60] sm:bottom-4 sm:end-4">
       {open ? (
         <div className="w-52 rounded-xl border border-slate-800/80 bg-[#0B0F0D]/90 p-3 backdrop-blur-xl">
           <div className="mb-3 flex items-center justify-between">
             <span className={`${uiLabel} flex items-center gap-1.5 text-[0.6rem] text-[#94A3B8]`}>
-              <Radio className="h-3 w-3 text-[#3B82F6]" aria-hidden="true" /> Dev switcher
+              <Radio className="h-3 w-3 text-[#3B82F6]" aria-hidden="true" /> Direction
             </span>
             <button
               type="button"
               onClick={() => setOpen(false)}
-              aria-label="Collapse dev switcher"
+              aria-label="Collapse direction controls"
               className="deve-focus grid h-7 w-7 place-items-center rounded-md text-[#94A3B8] hover:text-[#F8FAFC]"
             >
               <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
-          {IS_DEV ? (
-            <>
-              <p className={`${uiLabel} mb-1.5 text-[0.55rem] text-[#94A3B8]`}>User state</p>
-              <Segment<UserTier>
-                value={tier}
-                onChange={setTier}
-                options={[
-                  { value: "guest", label: "Guest" },
-                  { value: "free", label: "Logged-in (Free)" },
-                  { value: "vip", label: "Logged-in (VIP)" },
-                ]}
-              />
-            </>
-          ) : null}
-          <p className={`${uiLabel} mb-1.5 ${IS_DEV ? "mt-3" : ""} text-[0.55rem] text-[#94A3B8]`}>Direction</p>
+          <p className={`${uiLabel} mb-1.5 text-[0.55rem] text-[#94A3B8]`}>Direction</p>
           <Segment<Direction>
             value={dir}
             onChange={setDir}
@@ -709,7 +321,7 @@ function DevSwitcher({
         <button
           type="button"
           onClick={() => setOpen(true)}
-          aria-label="Open dev switcher"
+          aria-label="Open direction controls"
           className="deve-focus grid h-11 w-11 place-items-center rounded-full border border-slate-700/70 bg-[#0B0F0D]/85 text-[#94A3B8] backdrop-blur-xl transition hover:border-blue-500/60 hover:text-[#3B82F6]"
         >
           <SlidersHorizontal className="h-4 w-4" aria-hidden="true" />
@@ -722,8 +334,7 @@ function DevSwitcher({
 /* ------------------------------------------------------------------ */
 /* Page shell                                                          */
 /* ------------------------------------------------------------------ */
-export default function DeveLayoutShell() {
-  const { user, ready, refresh } = useAuth();
+export default function HomeForm({ header, children }: { header: ReactNode; children: ReactNode }) {
   const [dir, setDir] = useState<Direction>("ltr");
 
   useEffect(() => {
@@ -749,16 +360,16 @@ export default function DeveLayoutShell() {
         className="pointer-events-none fixed inset-0 -z-0 bg-[radial-gradient(60%_45%_at_50%_0%,rgba(30,58,138,0.10),transparent_70%),radial-gradient(50%_40%_at_50%_100%,rgba(59,130,246,0.08),transparent_70%)]"
       />
 
-      <Header user={user} ready={ready} />
+      {header}
 
-      <div className="relative flex-1">
-        <MainPlaceholder />
-      </div>
+      <main className="relative mx-auto min-h-[65vh] w-full max-w-7xl flex-1 px-4 py-14 text-start sm:px-6 lg:px-8">
+        {children}
+      </main>
 
       <TelemetryWave />
       <Footer />
 
-      <DevSwitcher user={user} refresh={refresh} dir={dir} setDir={setDir} />
+      <DirectionSwitcher dir={dir} setDir={setDir} />
     </div>
   );
 }

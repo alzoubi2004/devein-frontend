@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   /* config options here */
-  allowedDevOrigins: ["192.168.1.49", "localhost"], // هذا هو السطر الذي سيحل مشكلة الاتصال
+  allowedDevOrigins: ["192.168.1.49", "localhost" ,'10.0.0.4'], // هذا هو السطر الذي سيحل مشكلة الاتصال
   experimental: {
     agentFeedback: true,
   },

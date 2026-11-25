@@ -6,7 +6,7 @@
  * The access token is a short-lived JWT whose cookie disappears when the JWT
  * expires. If the visitor still holds a valid refresh cookie, we exchange it
  * for a new access token HERE, before the page renders, so Server Components
- * (/profile, the /login and /register gates) see a signed-in user instead of
+ * (Home, /profile, the /login and /register gates) see a signed-in user instead of
  * bouncing them to /login every few minutes.
  *
  * Server Components cannot set cookies, which is why this has to live in the proxy.
@@ -61,5 +61,5 @@ export async function proxy(request: NextRequest) {
 
 export const config = {
   // Only the pages that depend on the session. API routes handle their own auth.
-  matcher: ["/profile/:path*", "/login", "/register"],
+  matcher: ["/", "/profile/:path*", "/login", "/register"],
 };

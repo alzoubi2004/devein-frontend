@@ -13,7 +13,7 @@
  *
  * Outcomes of a refresh call:
  *   200 -> schedule the next renewal
- *   401 -> the session is really over: send the visitor to /login
+ *   401 -> the session is over: /login on protected pages, callback on public pages
  *   other / network error -> keep the session, retry soon (backend hiccup)
  */
 import { useEffect, useRef } from "react";
@@ -21,6 +21,11 @@ import { useEffect, useRef } from "react";
 interface SessionKeeperProps {
   /** Unix timestamp (seconds) at which the current access token expires. */
   expiresAt?: number | null;
+  canRefresh?: boolean;
+  /** Public pages can reload themselves instead of redirecting to Login. */
+  onSessionExpired?: () => void;
+  onUnavailable?: () => void;
+  onRenewed?: () => void;
 }
 
 const RENEW_BEFORE_EXPIRY_SECONDS = 60;
@@ -28,13 +33,25 @@ const MIN_DELAY_MS = 5_000;
 const RETRY_DELAY_MS = 30_000;
 const FALLBACK_DELAY_MS = 4 * 60_000;
 
-export default function SessionKeeper({ expiresAt }: SessionKeeperProps) {
+export default function SessionKeeper({
+  expiresAt,
+  canRefresh = true,
+  onSessionExpired,
+  onUnavailable,
+  onRenewed,
+}: SessionKeeperProps) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const nextRunRef = useRef<number>(0);
   const inFlightRef = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
+    const controller = new AbortController();
+
+    const expire = () => {
+      if (onSessionExpired) onSessionExpired();
+      else window.location.replace("/login");
+    };
 
     const clearTimer = () => {
       if (timerRef.current) clearTimeout(timerRef.current);
@@ -50,6 +67,12 @@ export default function SessionKeeper({ expiresAt }: SessionKeeperProps) {
 
     const renew = async () => {
       if (cancelled || inFlightRef.current) return;
+      // An access-only session remains valid until expiry. Calling the refresh
+      // endpoint early would return 401 even while its access token is valid.
+      if (!canRefresh) {
+        expire();
+        return;
+      }
       inFlightRef.current = true;
 
       try {
@@ -58,17 +81,19 @@ export default function SessionKeeper({ expiresAt }: SessionKeeperProps) {
           headers: { "Content-Type": "application/json" },
           credentials: "same-origin",
           cache: "no-store",
+          signal: controller.signal,
         });
 
         if (cancelled) return;
 
         if (response.status === 401) {
           // Hard navigation: drops all client state tied to the dead session.
-          window.location.replace("/login");
+          expire();
           return;
         }
 
         if (!response.ok) {
+          onUnavailable?.();
           schedule(RETRY_DELAY_MS);
           return;
         }
@@ -82,8 +107,12 @@ export default function SessionKeeper({ expiresAt }: SessionKeeperProps) {
             : FALLBACK_DELAY_MS + RENEW_BEFORE_EXPIRY_SECONDS * 1000;
 
         schedule(lifetimeMs - RENEW_BEFORE_EXPIRY_SECONDS * 1000);
+        onRenewed?.();
       } catch {
-        if (!cancelled) schedule(RETRY_DELAY_MS);
+        if (!cancelled) {
+          onUnavailable?.();
+          schedule(RETRY_DELAY_MS);
+        }
       } finally {
         inFlightRef.current = false;
       }
@@ -98,18 +127,23 @@ export default function SessionKeeper({ expiresAt }: SessionKeeperProps) {
     // First schedule: derived from the server-provided expiry when available.
     if (typeof expiresAt === "number" && Number.isFinite(expiresAt)) {
       const msUntilExpiry = expiresAt * 1000 - Date.now();
-      schedule(msUntilExpiry - RENEW_BEFORE_EXPIRY_SECONDS * 1000);
+      schedule(
+        msUntilExpiry - (canRefresh ? RENEW_BEFORE_EXPIRY_SECONDS * 1000 : 0),
+      );
     } else {
-      schedule(FALLBACK_DELAY_MS);
+      schedule(
+        FALLBACK_DELAY_MS + (canRefresh ? 0 : RENEW_BEFORE_EXPIRY_SECONDS * 1000),
+      );
     }
 
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
+      controller.abort();
       clearTimer();
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [expiresAt]);
+  }, [expiresAt, canRefresh, onSessionExpired, onUnavailable, onRenewed]);
 
   return null;
 }
